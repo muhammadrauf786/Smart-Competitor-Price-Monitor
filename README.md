@@ -4,6 +4,10 @@ A small Python sketch that reads competitor product addresses from a targets fil
 
 Write-up with honest limits: https://muhammadrauf.com/smart-competitor-price-monitor-price-drop-alerts/
 
+![Screenshot](docs/screenshot.png)
+
+Demo output: default targets file, last recorded price lookup, and a price drop alert on sample data.
+
 ## Honest scope
 
 - Credit: temperature 0.0, JSON mode, ten second fetch timeout, non-200 pages skipped, prompt excludes sponsored, related and bundled prices, two alert rules.
@@ -24,7 +28,7 @@ python -m src.logger --dir .
 
 ## Testing
 
-Checked 28 December 2026. All four Python files compile. Behaviour verified by direct execution with stubbed dependencies and real pandas file handling, covering default example targets, 403 skipped, private address and PDF accepted, truncation, negative invented currency saved, euro read as dollar drop, string price and bad threshold crashes, provider failure leaving no row, corrupt history widened, formula name unsanitised, not-a-number saved empty, test import failing. Existing test suite not run, pytest, click, model library, dotenv and HTML parser not installed. No live competitor page or model call made.
+Run `python -m pytest tests -q`. The suite covers default file creation and last price lookup. Checked 28 December 2026, 2 passed, after fixing the test import to `src.logger`. Earlier static checks also found limits worth fixing before real use: private address and PDF accepted, negative or invented prices saved, string price and bad threshold crashes, provider failure leaving no row, and formula names unsanitised. No live competitor page or model call was made.
 
 ## Build order
 
