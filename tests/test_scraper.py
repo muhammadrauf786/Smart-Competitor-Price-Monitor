@@ -2,8 +2,8 @@ import sys
 from pathlib import Path
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from logger import get_last_price, init_files_if_missing, TARGETS_FILE, HISTORY_FILE
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.logger import get_last_price, init_files_if_missing, TARGETS_FILE, HISTORY_FILE
 
 def test_init_files_if_missing(tmp_path):
     init_files_if_missing(tmp_path)
