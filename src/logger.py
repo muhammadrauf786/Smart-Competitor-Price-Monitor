@@ -13,6 +13,7 @@ import click
 
 from .scraper import fetch_page_text
 from .price_analyzer import extract_price_and_stock
+from .validation import parse_price, normalize_currency, validate_extraction, same_currency
 
 TARGETS_FILE = "targets.csv"
 HISTORY_FILE = "history.csv"
@@ -33,18 +34,30 @@ def init_files_if_missing(base_dir: Path):
         df = pd.DataFrame(columns=["timestamp", "url", "name", "price", "currency", "in_stock"])
         df.to_csv(history_path, index=False)
 
-def get_last_price(history_path: Path, url: str) -> float:
-    """Retrieves the last recorded price for a URL in history.csv."""
+def get_last_record(history_path: Path, url: str):
+    """Retrieves the last valid recorded price and currency for a URL.
+
+    Rows with an unusable price are skipped instead of crashing or
+    being compared against, so one corrupt row cannot hide the last
+    good price before it.
+    """
     if not history_path.exists():
         return None
     try:
         df = pd.read_csv(history_path)
         url_df = df[df["url"] == url]
-        if not url_df.empty:
-            return float(url_df.iloc[-1]["price"])
+        for _, row in url_df.iloc[::-1].iterrows():
+            price = parse_price(row.get("price"))
+            if price is not None:
+                return {"price": price, "currency": normalize_currency(row.get("currency"))}
     except Exception:
         pass
     return None
+
+def get_last_price(history_path: Path, url: str) -> float:
+    """Retrieves the last valid recorded price for a URL in history.csv."""
+    record = get_last_record(history_path, url)
+    return record["price"] if record else None
 
 @click.command()
 @click.option("--dir", "-d", default=".", help="Directory to load/save target files.")
@@ -65,9 +78,15 @@ def main(dir):
     history_entries = []
     
     for _, row in targets_df.iterrows():
-        url = row["url"]
-        name = row["name"]
-        threshold = float(row["threshold_price"])
+        url = str(row.get("url") or "").strip()
+        name = str(row.get("name") or "").strip() or url
+        if not url or url.lower() == "nan":
+            click.echo("  ❌ Target without a usable address. Skipping.")
+            continue
+        threshold = parse_price(row.get("threshold_price"))
+        if threshold is None:
+            click.echo(f"  ❌ Bad threshold for {name}. Skipping this target.")
+            continue
         
         click.echo(f"\n🕷️ Scanning: {name}...")
         web_text = fetch_page_text(url)
@@ -77,7 +96,7 @@ def main(dir):
             continue
             
         click.echo("  🧠 Analyzing price via LLM...")
-        data = extract_price_and_stock(web_text)
+        data = validate_extraction(extract_price_and_stock(web_text))
         
         price = data.get("price")
         currency = data.get("currency")
@@ -89,15 +108,17 @@ def main(dir):
             
         click.echo(f"  Price: {price} {currency or ''} | In Stock: {in_stock}")
         
-        # Check alerts
-        last_price = get_last_price(history_path, url)
-        if last_price:
-            pct_change = ((price - last_price) / last_price) * 100
-            if pct_change <= -10.0:
-                click.secho(f"  🚨 ALERT: Price dropped by {abs(pct_change):.1f}%! (Last: {last_price} -> Current: {price})", fg="red", bold=True)
-                
-        if price < threshold:
-            click.secho(f"  🚨 ALERT: Price {price} dropped below your target threshold {threshold}!", fg="green", bold=True)
+        # Check alerts. An out of stock price is recorded but never
+        # announced as buyable, and a drop is only a drop when the
+        # currency stayed the same.
+        if in_stock:
+            last = get_last_record(history_path, url)
+            if last and same_currency(last["currency"], currency):
+                pct_change = ((price - last["price"]) / last["price"]) * 100
+                if pct_change <= -10.0:
+                    click.secho(f"  🚨 ALERT: Price dropped by {abs(pct_change):.1f}%! (Last: {last['price']} -> Current: {price})", fg="red", bold=True)
+            if price < threshold:
+                click.secho(f"  🚨 ALERT: Price {price} dropped below your target threshold {threshold}!", fg="green", bold=True)
             
         history_entries.append({
             "timestamp": datetime.datetime.now().isoformat(),

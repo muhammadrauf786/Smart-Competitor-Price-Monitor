@@ -11,6 +11,8 @@ import json
 import openai
 from dotenv import load_dotenv
 
+from .validation import validate_extraction
+
 load_dotenv()
 
 def extract_price_and_stock(web_text: str) -> dict:
@@ -48,7 +50,7 @@ def extract_price_and_stock(web_text: str) -> dict:
             temperature=0.0,
             response_format={"type": "json_object"}
         )
-        return json.loads(response.choices[0].message.content.strip())
+        return validate_extraction(json.loads(response.choices[0].message.content.strip()))
     except Exception as e:
         print(f"⚠️ OpenAI analysis failed: {e}")
         return {"price": None, "currency": None, "in_stock": False}
